@@ -2,9 +2,9 @@ name: 基金每日追踪
 
 on:
   schedule:
-    # 北京时间 14:30 = UTC 06:30 = EDT 02:30（Actions 实际用 EDT）
-    - cron: "30 2 * * *"
-  workflow_dispatch:  # 允许手动触发
+    # 北京时间 21:30（= UTC 13:30），此时当日净值基本已更新
+    - cron: "30 13 * * *"
+  workflow_dispatch:
 
 jobs:
   track:
