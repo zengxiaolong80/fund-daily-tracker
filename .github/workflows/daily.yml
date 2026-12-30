@@ -3,7 +3,8 @@ name: 基金每日追踪
 on:
   schedule:
     # 北京时间 21:30（= UTC 13:30），此时当日净值基本已更新
-    - cron: "15 14 * * *"
+    - cron: "30 13 * * *"
+    - cron: "10 14 * * *"
   workflow_dispatch:
 
 jobs:
