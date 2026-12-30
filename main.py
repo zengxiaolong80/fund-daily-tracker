@@ -178,11 +178,17 @@ def fetch_fund(code, name):
     except Exception:
         pass
 
+        # 兜底：实时估值接口失效时，用最新历史净值 + 日期
+    if not result["nav"] and result["history"]:
+        result["nav"] = result["history"][-1]["nav"]
+        result["date"] = result["history"][-1]["date"]
+
     # 3. 基本信息 (pingzhongdata — 可能不稳定，静默降级)
     try:
         r = requests.get(f"http://fund.eastmoney.com/pingzhongdata/{code}.js", headers=h, timeout=15)
         text = r.text
         for key, pat in [
+            ("name", r'fS_name\s*=\s*"([^"]+)"'),
             ("type", r'fS_typename\s*=\s*"([^"]+)"'),
             ("company", r'fS_orgname\s*=\s*"([^"]+)"'),
         ]:
