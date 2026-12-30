@@ -643,12 +643,23 @@ def send_email(subj, plain_body, html_body=None):
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     try:
-        with smtplib.SMTP(EMAIL_SMTP, EMAIL_PORT, timeout=15) as s:
-            s.ehlo(); s.starttls(); s.ehlo()
-            s.login(EMAIL_SENDER, EMAIL_PASSWORD); s.send_message(msg)
-        print("✅ 已发送"); return True
+        if EMAIL_PORT == 465:
+            s = smtplib.SMTP_SSL(EMAIL_SMTP, EMAIL_PORT, timeout=15)
+        else:
+            s = smtplib.SMTP(EMAIL_SMTP, EMAIL_PORT, timeout=15)
+        with s:
+            s.ehlo()
+            if EMAIL_PORT != 465:
+                s.starttls()
+                s.ehlo()
+            s.login(EMAIL_SENDER, EMAIL_PASSWORD)
+            s.send_message(msg)
+        print("✅ 已发送")
+        return True
     except Exception as e:
-        print(f"❌ {e}\n{plain_body}"); return False
+        print(f"❌ 发信失败: {e}")
+        raise
+
 
 
 def main():
