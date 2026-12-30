@@ -22,8 +22,8 @@ ANSPIRE_MODEL = os.getenv("ANSPIRE_MODEL") or "qwen3.5-flash"  # 最便宜 ¥0.2
 EMAIL_SENDER = os.getenv("EMAIL_SENDER") or ""
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD") or ""
 EMAIL_RECEIVER = os.getenv("EMAIL_RECEIVER") or ""
-EMAIL_SMTP = os.getenv("EMAIL_SMTP") or "smtp.qq.com"
-EMAIL_PORT = int(os.getenv("EMAIL_PORT") or "587")
+EMAIL_SMTP = (os.getenv("EMAIL_SMTP") or "").strip()  # 留空则按发件域名自动判断
+EMAIL_PORT = int(os.getenv("EMAIL_PORT") or "0")  # 0 = 自动尝试 465/587
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
 
@@ -631,35 +631,86 @@ def gen_report(funds, macro, ai_results=None):
 
 
 # ─── 邮件 ───────────────────────────────────────────────────
+def _smtp_candidates():
+    """根据发件邮箱域名自动推断 SMTP 服务器与端口，并提供备选端口"""
+    domain = EMAIL_SENDER.split("@")[-1].lower() if "@" in EMAIL_SENDER else ""
+    table = {
+        "qq.com": ("smtp.qq.com", [465]),
+        "foxmail.com": ("smtp.qq.com", [465]),
+        "163.com": ("smtp.163.com", [465]),
+        "126.com": ("smtp.126.com", [465]),
+        "yeah.net": ("smtp.yeah.net", [465]),
+        "gmail.com": ("smtp.gmail.com", [465, 587]),
+        "outlook.com": ("smtp.office365.com", [587]),
+        "hotmail.com": ("smtp.office365.com", [587]),
+        "live.com": ("smtp.office365.com", [587]),
+        "139.com": ("smtp.139.com", [465]),
+        "189.cn": ("smtp.189.cn", [465]),
+        "sina.com": ("smtp.sina.com", [465]),
+        "aliyun.com": ("smtp.aliyun.com", [465]),
+    }
+    guess_host, guess_ports = table.get(domain, ("", [465, 587]))
+
+    host = (EMAIL_SMTP or guess_host).strip()
+    if not host:
+        return []
+
+    ports = []
+    if EMAIL_PORT:
+        ports.append(EMAIL_PORT)
+    for p in guess_ports + [465, 587]:
+        if p not in ports:
+            ports.append(p)
+    return [(host, p) for p in ports]
+
+
 def send_email(subj, plain_body, html_body=None):
     if not all([EMAIL_SENDER, EMAIL_PASSWORD, EMAIL_RECEIVER]):
-        print(plain_body); return False
+        print("⚠️ 缺少 EMAIL_SENDER / EMAIL_PASSWORD / EMAIL_RECEIVER，本次只打印报告，不发信")
+        print(plain_body)
+        return False
+
+    print(f"  发件: {EMAIL_SENDER} → 收件: {EMAIL_RECEIVER}")
+    print(f"  SMTP: {EMAIL_SMTP or '(按域名自动判断)'} | 端口: {EMAIL_PORT or '(自动)'}")
 
     msg = MIMEMultipart("alternative")
     msg["Subject"], msg["From"], msg["To"] = subj, EMAIL_SENDER, EMAIL_RECEIVER
     msg.attach(MIMEText(plain_body, "plain", "utf-8"))
-
     if html_body:
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-    try:
-        if EMAIL_PORT == 465:
-            s = smtplib.SMTP_SSL(EMAIL_SMTP, EMAIL_PORT, timeout=15)
-        else:
-            s = smtplib.SMTP(EMAIL_SMTP, EMAIL_PORT, timeout=15)
-        with s:
-            s.ehlo()
-            if EMAIL_PORT != 465:
-                s.starttls()
-                s.ehlo()
-            s.login(EMAIL_SENDER, EMAIL_PASSWORD)
-            s.send_message(msg)
-        print("✅ 已发送")
-        return True
-    except Exception as e:
-        print(f"❌ 发信失败: {e}")
-        raise
+    candidates = _smtp_candidates()
+    if not candidates:
+        raise RuntimeError("无法确定 SMTP 服务器，请设置 EMAIL_SMTP（如 smtp.163.com）")
 
+    errors = []
+    for host, port in candidates:
+        use_ssl = port in (465, 994)
+        print(f"  尝试 {host}:{port}（{'SSL' if use_ssl else 'STARTTLS'}）...", flush=True)
+        try:
+            if use_ssl:
+                smtp = smtplib.SMTP_SSL(host, port, timeout=15)
+            else:
+                smtp = smtplib.SMTP(host, port, timeout=15)
+            with smtp:
+                if not use_ssl:
+                    smtp.ehlo()
+                    smtp.starttls()
+                    smtp.ehlo()
+                smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
+                smtp.send_message(msg)
+            print(f"✅ 已发送（{host}:{port}）")
+            return True
+        except smtplib.SMTPAuthenticationError as e:
+            raise RuntimeError(
+                f"SMTP 认证失败（{host}:{port}）：{e}\n"
+                "  → EMAIL_PASSWORD 必须是邮箱【授权码】，不是登录密码；并确认邮箱已开启 SMTP 服务"
+            ) from e
+        except Exception as e:
+            print(f"  ✗ {host}:{port} 失败：{type(e).__name__}: {e}")
+            errors.append(f"{host}:{port} → {type(e).__name__}: {e}")
+
+    raise RuntimeError("所有 SMTP 组合均失败，请对照上面的逐条报错处理：\n  " + "\n  ".join(errors))
 
 
 def main():
